@@ -1,0 +1,113 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CI: "true"
+
+jobs:
+  typecheck:
+    name: Environment doctor and TypeScript
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-deps
+      - name: Environment doctor (lockfile parity and toolchain)
+        run: npm run doctor
+      - name: TypeScript check (tsc --noEmit)
+        run: npm run lint
+
+  unit:
+    name: Vitest and security tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-deps
+      - name: Vitest unit tests
+        run: npm test
+      - name: Security tests (node:test)
+        run: npm run test:security
+
+  firestore-rules:
+    name: Firestore Emulator rules tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-deps
+      - name: Set up Java (required by the Firestore Emulator)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Cache Firebase emulator binaries
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            firebase-emulators-${{ runner.os }}-
+      - name: Firestore Emulator integration tests
+        run: npm run test:rules
+
+  build:
+    name: Production Vite build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-deps
+      - name: Production build (vite build)
+        run: npm run build
+      - name: Upload build output
+        uses: actions/upload-artifact@v4
+        with:
+          name: grip-dist
+          path: dist
+          retention-days: 7
+          if-no-files-found: error
+
+  # Single required status check for branch protection: fails if any job above failed, was cancelled, or was skipped.
+  ci-gate:
+    name: CI gate
+    if: always()
+    needs: [typecheck, unit, firestore-rules, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require all jobs to succeed
+        env:
+          TYPECHECK: ${{ needs.typecheck.result }}
+          UNIT: ${{ needs.unit.result }}
+          RULES: ${{ needs.firestore-rules.result }}
+          BUILD: ${{ needs.build.result }}
+        run: |
+          {
+            echo "| Job | Result |"
+            echo "|---|---|"
+            echo "| Doctor + TypeScript | $TYPECHECK |"
+            echo "| Vitest + security tests | $UNIT |"
+            echo "| Firestore Emulator rules tests | $RULES |"
+            echo "| Production build | $BUILD |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          for result in "$TYPECHECK" "$UNIT" "$RULES" "$BUILD"; do
+            if [ "$result" != "success" ]; then status=1; fi
+          done
+          if [ "$status" -ne 0 ]; then
+            echo "::error title=CI failed::At least one required job did not succeed. See the job results above."
+          fi
+          exit "$status"

@@ -1,0 +1,25 @@
+name: Set up pinned toolchain and install dependencies
+description: Installs the pinned Node.js and npm versions, then runs a clean `npm ci` from package-lock.json.
+
+runs:
+  using: composite
+  steps:
+    - name: Require package-lock.json
+      shell: bash
+      run: |
+        if [ ! -f package-lock.json ]; then
+          echo "::error title=package-lock.json is missing::Run the 'Generate package-lock.json' workflow (Actions tab), review the result, and commit it. CI never generates or guesses a lockfile."
+          exit 1
+        fi
+        if [ -f bun.lock ]; then
+          echo "::warning title=Stale bun.lock::npm is the declared package manager (package.json packageManager). Remove bun.lock once package-lock.json is committed."
+        fi
+
+    - name: Set up pinned Node.js and npm
+      uses: ./.github/actions/setup-toolchain
+      with:
+        cache: npm
+
+    - name: Install dependencies (npm ci)
+      shell: bash
+      run: npm ci --no-audit --no-fund

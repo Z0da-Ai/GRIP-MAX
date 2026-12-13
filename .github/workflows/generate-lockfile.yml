@@ -1,0 +1,53 @@
+name: Generate package-lock.json
+
+# Manual helper. GitHub-hosted runners can reach the npm registry, so the lockfile is produced by the real
+# npm CLI (the exact version declared in package.json), never written by hand. The result is uploaded as an
+# artifact for review; nothing is committed automatically.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    name: Generate lockfile with npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up pinned Node.js and npm
+        uses: ./.github/actions/setup-toolchain
+      - name: Resolve dependencies (npm install --package-lock-only)
+        run: |
+          set -o pipefail
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund 2>&1 | tee npm-install.log
+      - name: Peer-dependency diagnostics (npm ls over the generated lockfile)
+        if: always() && hashFiles('package-lock.json') != ''
+        run: |
+          npm ls --all --package-lock-only > npm-ls.log 2>&1 || true
+          {
+            echo "### npm ls: invalid or missing dependency edges"
+            echo '```'
+            grep -E "invalid|missing|UNMET" npm-ls.log | head -50 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Summarise result
+        if: always()
+        run: |
+          if [ -f package-lock.json ]; then
+            echo "package-lock.json generated (lockfileVersion: $(node -p "require('./package-lock.json').lockfileVersion"))." >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No package-lock.json was produced. Download the npm-install.log artifact; an ERESOLVE report names the conflicting packages." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Upload lockfile and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: package-lock
+          path: |
+            package-lock.json
+            npm-install.log
+            npm-ls.log
+          retention-days: 14
+          if-no-files-found: warn

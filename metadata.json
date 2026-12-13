@@ -1,0 +1,10 @@
+{
+  "name": "Grip (جريب)",
+  "description": "Offline-first ADHD productivity and anti-distraction companion for neurodivergent minds and medical students — friction over hard bans.",
+  "requestFramePermissions": [
+    "microphone"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
