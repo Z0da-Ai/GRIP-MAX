@@ -9,14 +9,12 @@ const appletConfig = JSON.parse(read('firebase-applet-config.json'));
 const emulatorTest = read('tests/firestoreRules.emulator.test.mjs');
 
 test('firebase.json points the Firestore rules deploy at the named database the app uses', () => {
-  const entries = Array.isArray(firebaseJson.firestore) ? firebaseJson.firestore : [firebaseJson.firestore];
-  assert.equal(entries.length, 1, 'exactly one Firestore database entry is expected');
-  const [entry] = entries;
-  assert.ok(entry && typeof entry === 'object', 'the firestore entry must be a map');
+  assert.ok(Array.isArray(firebaseJson.firestore), 'firebase.json "firestore" must be an array');
+  assert.equal(firebaseJson.firestore.length, 1, 'exactly one Firestore database entry is expected');
+  const [entry] = firebaseJson.firestore;
   assert.equal(entry.rules, 'firestore.rules');
   assert.ok(existsSync(new URL('../firestore.rules', import.meta.url)));
-  // A deploy without a database key targets (default) and would overwrite another app's rules.
-  assert.notEqual(entry.database, undefined, 'the firestore entry must declare "database"');
+  // Without a database key, a deploy targets (default) and can overwrite another app's rules.
   assert.notEqual(entry.database, '(default)', 'a deploy must not overwrite the (default) database');
   assert.equal(entry.database, appletConfig.firestoreDatabaseId, 'firebase.json "database" must equal the client firestoreDatabaseId');
 });

@@ -11,9 +11,6 @@ runs:
           echo "::error title=package-lock.json is missing::Run the 'Generate package-lock.json' workflow (Actions tab), review the result, and commit it. CI never generates or guesses a lockfile."
           exit 1
         fi
-        if [ -f bun.lock ]; then
-          echo "::warning title=Stale bun.lock::npm is the declared package manager (package.json packageManager). Remove bun.lock once package-lock.json is committed."
-        fi
 
     - name: Set up pinned Node.js and npm
       uses: ./.github/actions/setup-toolchain
