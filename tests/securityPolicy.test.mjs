@@ -11,7 +11,7 @@ import {
   isVerifiedDecodedToken,
 } from '../src/securityPolicy.mjs';
 
-const ownerUid = 'W9wiTNJY8xeTKoIwnX0wzoLfcSm2';
+const ownerUid = 'placeholder_owner_uid_0001';
 const delegateUid = 'delegated_user_123';
 
 test('Firebase UID validation rejects malformed and oversized IDs', () => {

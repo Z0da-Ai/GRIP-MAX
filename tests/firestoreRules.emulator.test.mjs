@@ -6,7 +6,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 // Must equal the --project value of the `test:rules` npm script (tests/emulatorConfig.test.mjs enforces this).
 const PROJECT_ID = 'demo-grip-rules';
-const OWNER_UID = 'W9wiTNJY8xeTKoIwnX0wzoLfcSm2';
+const OWNER_UID = 'placeholder_owner_uid_0001';
 const OTHER_OWNER_UID = 'other_owner_123';
 const SUPPORT_UID = 'support_user_123';
 const USER_UID = 'ordinary_user_123';
