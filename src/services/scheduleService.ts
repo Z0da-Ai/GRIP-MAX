@@ -352,6 +352,47 @@ export function expandRecurrence(
   return generated;
 }
 
+/**
+ * Turns one recurring block into its first weeks of real dates at save time.
+ *
+ * The base block stays first and keeps its rule, so the app can still tell
+ * that the series repeats. Each later date is a plain copy. A repeated chat
+ * message produces the same dates, so the insert check drops all of them.
+ */
+export function expandRecurrenceOnSave(
+  block: CalendarBlock,
+  weeks: number = 4
+): CalendarBlock[] {
+  if (!block.recurrence || block.recurrence.weekdays.length === 0) return [block];
+  const total = Math.max(1, Math.min(52, Math.floor(weeks)));
+  const anchorKey = block.dateKey || dateKeyFromDate(new Date());
+  const seen = new Set<string>([`${anchorKey}|${block.startTime}`]);
+  const occurrences: CalendarBlock[] = [block];
+
+  for (const weekday of block.recurrence.weekdays) {
+    let dateKey = nextWeekdayDateKey(weekday, dateFromKey(anchorKey));
+    for (let i = 0; i < total; i += 1) {
+      const key = `${dateKey}|${block.startTime}`;
+      const insideRule = !block.recurrence.until || dateKey <= block.recurrence.until;
+      if (insideRule && !seen.has(key)) {
+        seen.add(key);
+        occurrences.push({
+          ...block,
+          id: `${block.id}-r${i}-${weekday}`,
+          dateKey,
+          recurrence: undefined,
+          source: 'recurrence',
+        });
+      }
+      dateKey = addDaysToKey(dateKey, 7);
+    }
+  }
+
+  return occurrences.sort((a, b) =>
+    `${a.dateKey || ''}|${a.startTime}`.localeCompare(`${b.dateKey || ''}|${b.startTime}`)
+  );
+}
+
 export interface FreeSlot {
   startTime: string;
   endTime: string;

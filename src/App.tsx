@@ -46,7 +46,7 @@ import {
   gripStorage,
   subscribeStorageHealth,
 } from './services/gripStorage';
-import { insertScheduleBlocks } from './services/scheduleService';
+import { expandRecurrenceOnSave, insertScheduleBlocks } from './services/scheduleService';
 import {
   auth,
   fetchAdminStatus,
@@ -116,6 +116,8 @@ import {
   Calendar,
   Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Compass,
   FileUp,
@@ -300,21 +302,24 @@ const TAB_THEMES_LIGHT: Record<MainTabId, TabTheme> = {
   },
 };
 
-function buildWeekDays(lang: 'ar' | 'en') {
+function buildWeekDays(lang: 'ar' | 'en', weekOffset = 0) {
   const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
   const arDays = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
   const enDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   return Array.from({ length: 7 }, (_, i) => {
     const d = new Date(now);
-    d.setDate(now.getDate() + i);
+    d.setDate(now.getDate() + weekOffset * 7 + i);
     const yyyy = d.getFullYear();
     const mm = String(d.getMonth() + 1).padStart(2, '0');
     const dd = String(d.getDate()).padStart(2, '0');
+    const dateKey = `${yyyy}-${mm}-${dd}`;
     return {
-      dateKey: `${yyyy}-${mm}-${dd}`,
+      dateKey,
       dayNum: d.getDate(),
       dayLabel: lang === 'ar' ? arDays[d.getDay()] : enDays[d.getDay()],
-      isToday: i === 0,
+      isToday: dateKey === todayKey,
     };
   });
 }
@@ -346,6 +351,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<MainTabId>('chat');
   const [subView, setSubView] = useState<TasksCalendarSubTab>('tasks');
   const [selectedDateKey, setSelectedDateKey] = useState<string>(() => getTodayKey());
+  // Week pager for the calendar strip: 0 is this week, 1 the next one.
+  const [weekOffset, setWeekOffset] = useState(0);
 
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentAutoMic, setAgentAutoMic] = useState(false);
@@ -460,7 +467,7 @@ export default function App() {
   const isRtl = lang === 'ar';
   const bionic = settings.bionicReading;
   const todayKey = getTodayKey();
-  const weekDays = useMemo(() => buildWeekDays(lang), [lang]);
+  const weekDays = useMemo(() => buildWeekDays(lang, weekOffset), [lang, weekOffset]);
   const currencyCode = (budget.currency || 'PTS').toUpperCase();
   const displayAsPoints = budget.displayAsPoints ?? currencyCode === 'PTS';
   const learnedHomeCurrency =
@@ -1105,9 +1112,11 @@ export default function App() {
         source: bk.source || 'chat',
         confidence: bk.confidence,
       }));
+      // A recurring block is saved as its first weeks of real dates.
+      const occurrences = createdBlocks.flatMap((block) => expandRecurrenceOnSave(block));
       // Duplicate blocks from repeated messages are dropped here, not in the UI.
       setBlocks((prev) =>
-        insertScheduleBlocks(prev, createdBlocks).sort((a, b) =>
+        insertScheduleBlocks(prev, occurrences).sort((a, b) =>
           a.startTime.localeCompare(b.startTime)
         )
       );
@@ -2622,6 +2631,39 @@ export default function App() {
                 {/* SUB-VIEW B: INTERACTIVE CALENDAR WITH YOUR TASKS & SCHEDULE INSIDE */}
                 {subView === 'calendar' && (
                   <div className="space-y-5">
+                    {/* Week pager — later weeks show the dates a recurring block fills */}
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setWeekOffset((w) => Math.max(-8, w - 1))}
+                        aria-label={lang === 'ar' ? 'الأسبوع السابق' : 'Previous week'}
+                        className="min-h-[38px] min-w-[38px] rounded-xl grip-inset text-slate-300 flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWeekOffset(0)}
+                        className="min-h-[34px] px-3 rounded-xl grip-inset text-xs font-semibold text-slate-300 cursor-pointer"
+                      >
+                        {weekOffset === 0
+                          ? lang === 'ar'
+                            ? 'الأسبوع ده'
+                            : 'This week'
+                          : lang === 'ar'
+                            ? 'ارجع للأسبوع ده'
+                            : 'Back to this week'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWeekOffset((w) => Math.min(8, w + 1))}
+                        aria-label={lang === 'ar' ? 'الأسبوع التالي' : 'Next week'}
+                        className="min-h-[38px] min-w-[38px] rounded-xl grip-inset text-slate-300 flex items-center justify-center cursor-pointer"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                    </div>
+
                     {/* 7-Day Interactive Date Strip */}
                     <div className="grid grid-cols-7 gap-1.5 sm:gap-2">
                       {weekDays.map((day) => {

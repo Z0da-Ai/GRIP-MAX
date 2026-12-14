@@ -3,6 +3,7 @@ import {
   addDaysToKey,
   buildScheduleKey,
   expandRecurrence,
+  expandRecurrenceOnSave,
   findFreeSlots,
   findWeekdays,
   insertScheduleBlocks,
@@ -236,6 +237,85 @@ describe('Weekly recurrence expansion', () => {
       4
     );
     expect(insertScheduleBlocks([], expanded)).toHaveLength(4);
+  });
+});
+
+describe('A recurring block fills the next weeks on save', () => {
+  it('saves four Sunday dates from one weekly rule and keeps the rule on the first', () => {
+    const base = block({ recurrence: { frequency: 'weekly', weekdays: [0] } });
+    const saved = expandRecurrenceOnSave(base, 4);
+    expect(saved.map((b) => b.dateKey)).toEqual([
+      '2026-12-06',
+      '2026-12-13',
+      '2026-12-20',
+      '2026-12-27',
+    ]);
+    expect(saved[0].recurrence).toEqual({ frequency: 'weekly', weekdays: [0] });
+    expect(saved[0].source).toBeUndefined();
+    expect(saved.slice(1).every((b) => b.source === 'recurrence')).toBe(true);
+    expect(saved.slice(1).every((b) => b.recurrence === undefined)).toBe(true);
+    expect(saved.every((b) => b.startTime === '06:00' && b.durationMin === 90)).toBe(true);
+  });
+
+  it('does not add the first date twice', () => {
+    const base = block({ recurrence: { frequency: 'weekly', weekdays: [0, 3] } });
+    const saved = expandRecurrenceOnSave(base, 4);
+    expect(saved).toHaveLength(8);
+    expect(new Set(saved.map((b) => `${b.dateKey}|${b.startTime}`)).size).toBe(8);
+  });
+
+  it('stops a saved series at the until date', () => {
+    const base = block({
+      recurrence: { frequency: 'weekly', weekdays: [0], until: '2026-12-16' },
+    });
+    expect(expandRecurrenceOnSave(base, 4).map((b) => b.dateKey)).toEqual([
+      '2026-12-06',
+      '2026-12-13',
+    ]);
+  });
+
+  it('keeps one block when it is saved once and stays deduped on a second save', () => {
+    const base = block({ recurrence: { frequency: 'weekly', weekdays: [0] } });
+    const firstSave = insertScheduleBlocks([], expandRecurrenceOnSave(base, 4));
+    expect(firstSave).toHaveLength(4);
+
+    const secondSave = insertScheduleBlocks(
+      firstSave,
+      expandRecurrenceOnSave({ ...base, id: 'blk-again' }, 4)
+    );
+    expect(secondSave).toHaveLength(4);
+  });
+
+  it('does not expand a block without a rule', () => {
+    const plain = block();
+    expect(expandRecurrenceOnSave(plain, 4)).toEqual([plain]);
+  });
+
+  it('expands the chat draft of "فارما كل أحد 6" into the next four Sundays', () => {
+    const res = parseAgentMessageLocally('فارما كل أحد 6', 'ar', 'PTS');
+    const draft = res.calendarBlocks[0];
+    expect(draft.recurrence).toEqual({ frequency: 'weekly', weekdays: [0] });
+    expect(draft.startTime).toBe('06:00');
+
+    const saved = expandRecurrenceOnSave(
+      {
+        ...block(),
+        id: 'blk-pharma',
+        title: draft.title,
+        startTime: draft.startTime,
+        durationMin: draft.durationMin,
+        dateKey: draft.dateKey || nextWeekdayDateKey(0),
+        recurrence: draft.recurrence,
+      },
+      4
+    );
+    expect(saved.map((b) => b.dateKey)).toEqual([
+      nextWeekdayDateKey(0),
+      addDaysToKey(nextWeekdayDateKey(0), 7),
+      addDaysToKey(nextWeekdayDateKey(0), 14),
+      addDaysToKey(nextWeekdayDateKey(0), 21),
+    ]);
+    expect(saved.every((b) => b.startTime === '06:00')).toBe(true);
   });
 });
 
