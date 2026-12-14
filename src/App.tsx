@@ -921,6 +921,39 @@ export default function App() {
     [blocks, selectedDateKey, todayKey]
   );
 
+  // Weekly momentum bars (must stay above the onboarding early return so hook order is stable)
+  const weeklyMomentumBars = useMemo(() => {
+    const arDays = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
+    const enDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const log = settings.dailyFocusLog || {};
+    const now = new Date();
+    return Array.from({ length: 7 }, (_, idx) => {
+      const offset = 6 - idx;
+      const d = new Date(now);
+      d.setDate(now.getDate() - offset);
+      const yyyy = d.getFullYear();
+      const mm = String(d.getMonth() + 1).padStart(2, '0');
+      const dd = String(d.getDate()).padStart(2, '0');
+      const key = `${yyyy}-${mm}-${dd}`;
+      const isToday = offset === 0;
+      const mins = isToday
+        ? Math.max(settings.focusedMinutesToday, log[key] || 0)
+        : Math.max(0, log[key] || 0);
+      return {
+        key,
+        label: isToday
+          ? lang === 'ar'
+            ? 'اليوم'
+            : 'Today'
+          : lang === 'ar'
+            ? arDays[d.getDay()]
+            : enDays[d.getDay()],
+        mins,
+        isToday,
+      };
+    });
+  }, [settings.dailyFocusLog, settings.focusedMinutesToday, lang]);
+
   // Apply structured response from Gripo AI Agent (voice, text, or uploaded timetable)
   const handleApplyAgentResponse = (userText: string, agentData: GripoAgentResponse) => {
     const ts = Date.now();
@@ -1970,38 +2003,6 @@ export default function App() {
   const estimatedScrollSavedMin = scrollExitsCount * 12 + settings.completedFirstTryToday * 8;
   const distractionLevel: 'low' | 'medium' | 'high' =
     settings.totalSnoozesToday <= 1 ? 'low' : settings.totalSnoozesToday <= 3 ? 'medium' : 'high';
-  const weeklyMomentumBars = useMemo(() => {
-    const arDays = ['أحد', 'اثنين', 'ثلاثاء', 'أربعاء', 'خميس', 'جمعة', 'سبت'];
-    const enDays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const log = settings.dailyFocusLog || {};
-    const now = new Date();
-    return Array.from({ length: 7 }, (_, idx) => {
-      const offset = 6 - idx;
-      const d = new Date(now);
-      d.setDate(now.getDate() - offset);
-      const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      const key = `${yyyy}-${mm}-${dd}`;
-      const isToday = offset === 0;
-      const mins = isToday
-        ? Math.max(settings.focusedMinutesToday, log[key] || 0)
-        : Math.max(0, log[key] || 0);
-      return {
-        key,
-        label: isToday
-          ? lang === 'ar'
-            ? 'اليوم'
-            : 'Today'
-          : lang === 'ar'
-            ? arDays[d.getDay()]
-            : enDays[d.getDay()],
-        mins,
-        isToday,
-      };
-    });
-  }, [settings.dailyFocusLog, settings.focusedMinutesToday, lang]);
-
   const previousSixDays = weeklyMomentumBars.slice(0, 6);
   const previousActiveDays = previousSixDays.filter((d) => d.mins > 0);
   const earlierAvgMin =
