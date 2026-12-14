@@ -46,6 +46,7 @@ import {
   gripStorage,
   subscribeStorageHealth,
 } from './services/gripStorage';
+import { insertScheduleBlocks } from './services/scheduleService';
 import {
   auth,
   fetchAdminStatus,
@@ -1095,10 +1096,20 @@ export default function App() {
         isFirstLecture: Boolean(bk.isFirstLecture),
         prepMinutesBefore: bk.prepMinutesBefore || (bk.isFirstLecture ? 30 : 15),
         completed: false,
-        dateKey: selectedDateKey || todayKey,
+        dateKey: bk.dateKey || selectedDateKey || todayKey,
+        dueAt: bk.dueAt,
+        recurrence: bk.recurrence,
+        location: bk.location,
+        groupLabel: bk.groupLabel,
+        commitmentType: bk.commitmentType,
+        source: bk.source || 'chat',
+        confidence: bk.confidence,
       }));
+      // Duplicate blocks from repeated messages are dropped here, not in the UI.
       setBlocks((prev) =>
-        [...createdBlocks, ...prev].sort((a, b) => a.startTime.localeCompare(b.startTime))
+        insertScheduleBlocks(prev, createdBlocks).sort((a, b) =>
+          a.startTime.localeCompare(b.startTime)
+        )
       );
     }
 
