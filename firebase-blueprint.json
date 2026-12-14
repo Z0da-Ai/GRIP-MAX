@@ -1,0 +1,236 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account profile with strict PII isolation and non-escalatable role.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "developer"]
+        },
+        "preferredCurrency": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{3,8}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "role", "preferredCurrency", "createdAt", "updatedAt"]
+    },
+    "UserPreferences": {
+      "title": "UserPreferences",
+      "description": "Per-user Grip preferences synced across sessions under /users/{userId}/preferences/{prefId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lang": {
+          "type": "string",
+          "enum": ["ar", "en"]
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["dark", "light"]
+        },
+        "bionicReading": {
+          "type": "boolean"
+        },
+        "focusSpanMin": {
+          "type": "number"
+        },
+        "dailyFocusGoalMin": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 8,
+          "pattern": "^[A-Z]{3,8}$"
+        },
+        "budgetTotal": {
+          "type": "number"
+        },
+        "budgetPeriodDays": {
+          "type": "number"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "lang", "theme", "bionicReading", "focusSpanMin", "dailyFocusGoalMin", "currency", "budgetTotal", "budgetPeriodDays", "updatedAt"]
+    },
+    "UserWorkspaceSync": {
+      "title": "UserWorkspaceSync",
+      "description": "Bidirectional cloud workspace state (native maps and lists, no JSON strings) synced per user under /users/{userId}/workspace/{docId}.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tasks": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "object" }
+        },
+        "blocks": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "object" }
+        },
+        "budget": {
+          "type": "object"
+        },
+        "ledger": {
+          "type": "array",
+          "maxItems": 200,
+          "items": { "type": "object" }
+        },
+        "intentions": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "object" }
+        },
+        "wins": {
+          "type": "array",
+          "maxItems": 100,
+          "items": { "type": "object" }
+        },
+        "dailyFocusLog": {
+          "type": "object"
+        },
+        "blueprint": {
+          "type": "object"
+        },
+        "memoryText": {
+          "type": "string",
+          "maxLength": 16000
+        },
+        "habits": {
+          "type": "array",
+          "maxItems": 40,
+          "items": { "type": "object" }
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "tasks",
+        "blocks",
+        "budget",
+        "ledger",
+        "intentions",
+        "wins",
+        "dailyFocusLog",
+        "blueprint",
+        "memoryText",
+        "updatedAt"
+      ]
+    },
+    "DeveloperAiConfig": {
+      "title": "DeveloperAiConfig",
+      "description": "Developer-only AI engine configuration locked exclusively to verified developer account.",
+      "type": "object",
+      "properties": {
+        "aiEngine": {
+          "type": "string",
+          "enum": ["gemini", "ondevice", "opensource", "offline"]
+        },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["aiEngine", "updatedByUid", "updatedAt"]
+    },
+    "AdminRegistry": {
+      "title": "AdminRegistry",
+      "description": "Explicit developer/admin UID registry.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile document isolated to owner and verified developer."
+    },
+    "/users/{userId}/preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/UserPreferences" },
+      "description": "User workspace preferences including global currency, language, theme, and focus span."
+    },
+    "/users/{userId}/workspace/{docId}": {
+      "schema": { "$ref": "#/entities/UserWorkspaceSync" },
+      "description": "Private user workspace sync snapshot storing tasks, blocks, budget, ledger, intentions, wins, focus log, blueprint, and memory."
+    },
+    "/developerConfig/{configId}": {
+      "schema": { "$ref": "#/entities/DeveloperAiConfig" },
+      "description": "Developer-only AI engine settings strictly restricted to verified developer account."
+    },
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminRegistry" },
+      "description": "Registry of verified developer/admin UIDs."
+    }
+  }
+}

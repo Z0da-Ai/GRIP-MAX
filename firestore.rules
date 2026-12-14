@@ -1,0 +1,295 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // The Owner UID is anchored in a backend-managed singleton, not inferred from
+    // an arbitrary membership document. Client writes to /system/** are denied below.
+    function isConfiguredOwnerIdentity() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/system/ownerIdentity) &&
+        get(/databases/$(database)/documents/system/ownerIdentity).data.status == 'active' &&
+        get(/databases/$(database)/documents/system/ownerIdentity).data.uid == request.auth.uid;
+    }
+
+    // Admin membership is provisioned only by the trusted backend. Revocation is immediate.
+    function hasActiveAdminMembership() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'active' &&
+        (get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role != 'owner' || isConfiguredOwnerIdentity());
+    }
+
+    function hasAdminPermission(permission) {
+      return hasActiveAdminMembership() &&
+        ((isConfiguredOwnerIdentity() && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'owner') ||
+         permission in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.permissions);
+    }
+
+    // Broad user/workspace inspection is Owner-only. Delegated roles never inherit it.
+    function isOwnerAdmin() {
+      return isConfiguredOwnerIdentity() && hasActiveAdminMembership() &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'owner';
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidCurrency(code) {
+      return code is string && code.size() >= 3 && code.size() <= 8 && code.matches('^[A-Z]{3,8}$');
+    }
+
+    function isBoundedMapList(items, maxLen) {
+      return items is list &&
+        items.size() <= maxLen &&
+        (items.size() == 0 || items[0] is map);
+    }
+
+    // --- Validation Blueprints (Anti-Update-Gap) ---
+    function isValidUserProfile(data) {
+      return data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string &&
+        data.displayName.size() <= 120 &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 1000)) &&
+        data.role is string &&
+        data.role == 'user' &&
+        isValidCurrency(data.preferredCurrency) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPreferences(data, userId) {
+      return data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        data.lang in ['ar', 'en'] &&
+        data.theme in ['dark', 'light'] &&
+        data.bionicReading is bool &&
+        data.focusSpanMin is number &&
+        data.focusSpanMin >= 5 &&
+        data.focusSpanMin <= 120 &&
+        data.dailyFocusGoalMin is number &&
+        data.dailyFocusGoalMin >= 15 &&
+        data.dailyFocusGoalMin <= 720 &&
+        isValidCurrency(data.currency) &&
+        data.budgetTotal is number &&
+        data.budgetTotal >= 0 &&
+        data.budgetTotal <= 100000000 &&
+        data.budgetPeriodDays is number &&
+        data.budgetPeriodDays >= 1 &&
+        data.budgetPeriodDays <= 365 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSync(data, userId) {
+      return data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == userId &&
+        data.uid == request.auth.uid &&
+        isBoundedMapList(data.tasks, 100) &&
+        isBoundedMapList(data.blocks, 100) &&
+        data.budget is map &&
+        data.budget.size() <= 20 &&
+        isBoundedMapList(data.ledger, 200) &&
+        isBoundedMapList(data.intentions, 100) &&
+        isBoundedMapList(data.wins, 100) &&
+        data.dailyFocusLog is map &&
+        data.dailyFocusLog.size() <= 90 &&
+        data.blueprint is map &&
+        data.blueprint.size() <= 20 &&
+        data.memoryText is string &&
+        data.memoryText.size() <= 16000 &&
+        (!('habits' in data) || isBoundedMapList(data.habits, 40)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidDeveloperAiConfig(data) {
+      return data.aiEngine in ['gemini', 'ondevice', 'opensource', 'offline'] &&
+        data.updatedByUid is string &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminDoc(data, adminUid) {
+      return data.uid is string &&
+        isValidId(data.uid) &&
+        data.uid == adminUid &&
+        data.email is string &&
+        data.email.size() >= 3 &&
+        data.email.size() <= 254 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (PII Isolated) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isOwnerAdmin());
+      allow list: if isOwnerAdmin();
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        incoming().keys().hasAll(['uid', 'displayName', 'email', 'role', 'preferredCurrency', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'role', 'preferredCurrency', 'createdAt', 'updatedAt']) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isOwnerAdmin() || (
+            isOwner(userId) &&
+            incoming().role == 'user' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'preferredCurrency', 'role', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isOwnerAdmin() && isValidId(userId);
+
+      // --- Subcollection: /users/{userId}/preferences/{prefId} (Master Gate) ---
+      match /preferences/{prefId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(prefId) &&
+          (isOwner(userId) || isOwnerAdmin());
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(prefId) &&
+          isOwner(userId) &&
+          incoming().keys().hasAll(['uid', 'lang', 'theme', 'bionicReading', 'focusSpanMin', 'dailyFocusGoalMin', 'currency', 'budgetTotal', 'budgetPeriodDays', 'updatedAt']) &&
+          incoming().keys().hasOnly(['uid', 'lang', 'theme', 'bionicReading', 'focusSpanMin', 'dailyFocusGoalMin', 'currency', 'budgetTotal', 'budgetPeriodDays', 'updatedAt']) &&
+          isValidUserPreferences(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(prefId) &&
+          isValidUserPreferences(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) && (
+            isOwnerAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['lang', 'theme', 'bionicReading', 'focusSpanMin', 'dailyFocusGoalMin', 'currency', 'budgetTotal', 'budgetPeriodDays', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(prefId) && (isOwner(userId) || isOwnerAdmin());
+      }
+
+      // --- Subcollection: /users/{userId}/workspace/{docId} (Master Gate, Bidirectional Sync) ---
+      match /workspace/{docId} {
+        allow get: if isSignedIn() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          (isOwner(userId) || isOwnerAdmin());
+        allow list: if false;
+
+        allow create: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          isOwner(userId) &&
+          incoming().keys().hasAll(['uid', 'tasks', 'blocks', 'budget', 'ledger', 'intentions', 'wins', 'dailyFocusLog', 'blueprint', 'memoryText', 'updatedAt']) &&
+          incoming().keys().hasOnly(['uid', 'tasks', 'blocks', 'budget', 'ledger', 'intentions', 'wins', 'dailyFocusLog', 'blueprint', 'memoryText', 'habits', 'updatedAt']) &&
+          isValidWorkspaceSync(incoming(), userId) &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId));
+
+        allow update: if isVerifiedUser() &&
+          isValidId(userId) &&
+          isValidId(docId) &&
+          isValidWorkspaceSync(incoming(), userId) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/users/$(userId)) && (
+            isOwnerAdmin() || (
+              isOwner(userId) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['tasks', 'blocks', 'budget', 'ledger', 'intentions', 'wins', 'dailyFocusLog', 'blueprint', 'memoryText', 'habits', 'updatedAt'])
+            )
+          );
+
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(docId) && (isOwner(userId) || isOwnerAdmin());
+      }
+    }
+
+    // --- Collection: /apiUsage/{uid} (server-managed AI quota counters) ---
+    // Firebase Admin SDK writes bypass these rules. Client SDK access is explicitly denied.
+    match /apiUsage/{uid} {
+      allow read, write: if false;
+    }
+
+    // --- Collection: /developerConfig/{configId} (Strictly Developer-Only) ---
+    match /developerConfig/{configId} {
+      allow get: if hasAdminPermission('config.ai.manage') && isValidId(configId);
+      allow list: if false;
+
+      allow create: if hasAdminPermission('config.ai.manage') &&
+        isValidId(configId) &&
+        incoming().keys().hasAll(['aiEngine', 'updatedByUid', 'updatedAt']) &&
+        incoming().keys().hasOnly(['aiEngine', 'updatedByUid', 'updatedAt']) &&
+        isValidDeveloperAiConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if hasAdminPermission('config.ai.manage') &&
+        isValidId(configId) &&
+        isValidDeveloperAiConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['aiEngine', 'updatedByUid', 'updatedAt']) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if hasAdminPermission('config.ai.manage') && isValidId(configId);
+    }
+
+    // --- Collection: /system/{documentId} (trusted security configuration) ---
+    // In particular, /system/ownerIdentity is written only by Firebase Admin SDK.
+    match /system/{documentId} {
+      allow read, write: if false;
+    }
+
+    // --- Collection: /admins/{adminUid} (backend-managed membership registry) ---
+    match /admins/{adminUid} {
+      allow get: if isSignedIn() && isValidId(adminUid) && (isOwner(adminUid) || isOwnerAdmin());
+      allow list: if false;
+      // Admin SDK routes are the only authority for creating, changing, or revoking memberships.
+      allow create, update, delete: if false;
+    }
+  }
+}
