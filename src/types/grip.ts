@@ -36,6 +36,17 @@ export interface StudyTask {
   createdAt: string;
 }
 
+export type CommitmentType = 'fixed' | 'flexible' | 'deadline' | 'project';
+export type ScheduleSource = 'chat' | 'manual' | 'import' | 'recurrence';
+
+/** Weekly repetition rule. Weekdays use 0 = Sunday … 6 = Saturday. */
+export interface RecurrenceRule {
+  frequency: 'weekly';
+  weekdays: number[];
+  /** Last date the rule may generate, inclusive (YYYY-MM-DD). */
+  until?: string;
+}
+
 export interface CalendarBlock {
   id: string;
   title: string;
@@ -46,6 +57,38 @@ export interface CalendarBlock {
   prepMinutesBefore?: number;
   completed: boolean;
   dateKey: string;
+  /** Absolute deadline for commitmentType 'deadline' (ISO string). */
+  dueAt?: string;
+  /** Set when this block repeats every week. */
+  recurrence?: RecurrenceRule;
+  location?: string;
+  /** Section / group label, e.g. "A" or "2". */
+  groupLabel?: string;
+  commitmentType?: CommitmentType;
+  source?: ScheduleSource;
+  /** 0–1 confidence from the parser or the user. */
+  confidence?: number;
+}
+
+/** Schedule proposal produced by chat, import or manual entry before it is saved. */
+export interface CalendarBlockDraft {
+  title: string;
+  startTime: string;
+  durationMin: number;
+  category: 'lecture' | 'study' | 'personal' | 'rest';
+  isFirstLecture?: boolean;
+  prepMinutesBefore?: number;
+  dateKey?: string;
+  dueAt?: string;
+  recurrence?: RecurrenceRule;
+  location?: string;
+  groupLabel?: string;
+  commitmentType?: CommitmentType;
+  source?: ScheduleSource;
+  confidence?: number;
+  /** True when the parser needs one answer before this proposal is safe to save. */
+  needsClarification?: boolean;
+  clarificationReason?: 'time_ambiguous' | 'time_missing' | 'weekday_missing' | 'group_ambiguous';
 }
 
 export interface CurrencyOption {
@@ -363,14 +406,7 @@ export interface GripoAgentResponse {
     estimatedMinutes: number;
     microSteps: Array<{ text: string; minutes: number }>;
   }>;
-  calendarBlocks: Array<{
-    title: string;
-    startTime: string;
-    durationMin: number;
-    category: 'lecture' | 'study' | 'personal' | 'rest';
-    isFirstLecture?: boolean;
-    prepMinutesBefore?: number;
-  }>;
+  calendarBlocks: CalendarBlockDraft[];
   budgetUpdate: {
     hasUpdate: boolean;
     totalEgp: number;

@@ -19,6 +19,10 @@ import {
   WinRecord,
 } from '../types/grip';
 import {
+  buildScheduleDraft,
+  parseScheduleExpression,
+} from './scheduleService';
+import {
   convertCurrencyAmount,
   detectCurrencyNearNumber,
   detectDeclaredHomeCurrency,
@@ -889,38 +893,31 @@ export function parseAgentMessageLocally(
     res.mood = 'lightbulb';
   }
 
-  const timeMatch = normalized.match(
-    /(?:الساعة|ساعة|at)\s*(\d{1,2})(?::(\d{2}))?\s*(الصبح|صبح|صباحاً?|بليل|مساءً?|مساء|العصر|am|pm)?/i
-  );
+  // Weekdays, relative days and part-of-day words are read by the deterministic
+  // schedule parser. It never guesses "today" when the weekday is missing:
+  // it returns needsClarification instead.
+  const parsedSchedule = parseScheduleExpression(normalized, lang);
+  const looksLikeScheduleEntry =
+    parsedSchedule.startTime !== null && parsedSchedule.weekday !== null;
   const isStudyTask =
-    /محاضرة|أذاكر|اذاكر|أراجع|اراجع|مادة|امتحان|lecture|study|anatomy|pharma|exam|chapter/i.test(
+    /محاضرة|أذاكر|اذاكر|أراجع|اراجع|مادة|امتحان|lecture|study|anatomy|pharma|exam|chapter|سكشن|section|lab|معمل|عملي/i.test(
       normalized
     );
   const isGeneralTask =
     !res.budgetUpdate.hasUpdate &&
     res.expenses.length === 0 &&
-    /(?:مهمة|تاسك|لازم\s+(?:أ|ا)|محتاج\s+(?:أ|ا)|فكرني|أخلص|اخلص|أبعت|ابعت|أكلم|اكلم|أجهز|اجهز|مشروع|شغل|ميعاد|اجتماع|ميتينج|task|todo|remind\s+me|need\s+to|finish|submit|prepare|meeting|deadline|call\s+\w+)/i.test(
-      normalized
-    );
+    (looksLikeScheduleEntry ||
+      /(?:مهمة|تاسك|لازم\s+(?:أ|ا)|محتاج\s+(?:أ|ا)|فكرني|أخلص|اخلص|أبعت|ابعت|أكلم|اكلم|أجهز|اجهز|مشروع|شغل|ميعاد|اجتماع|ميتينج|task|todo|remind\s+me|need\s+to|finish|submit|prepare|meeting|deadline|call\s+\w+)/i.test(
+        normalized
+      ));
 
   if (isStudyTask || isGeneralTask) {
-    const isLecture = /محاضرة|lecture/i.test(normalized);
-    let hour = 19;
-    let min = 0;
-    if (timeMatch) {
-      hour = parseInt(timeMatch[1], 10);
-      min = timeMatch[2] ? parseInt(timeMatch[2], 10) : 0;
-      const period = (timeMatch[3] || '').toLowerCase();
-      if (/بليل|مساء|عصر|pm/.test(period) && hour < 12) hour += 12;
-      if (/صبح|صباح|am/.test(period) && hour === 12) hour = 0;
-    }
-    const startTime = `${String(hour).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
-    const isMorningFirst = hour >= 5 && hour <= 9 && isLecture;
+    const isLecture = parsedSchedule.category === 'lecture';
 
     res.tasks.push({
       title: normalized.slice(0, 72),
-      subject: /anatomy|أناتومي|اناتومي/i.test(normalized)
-        ? 'Anatomy'
+      subject: parsedSchedule.subject
+        ? parsedSchedule.subject
         : isStudyTask
           ? lang === 'ar'
             ? 'مذاكرة'
@@ -964,16 +961,11 @@ export function parseAgentMessageLocally(
           ],
     });
 
-    if (timeMatch) {
-      res.calendarBlocks.push({
-        title: normalized.slice(0, 60),
-        startTime,
-        durationMin: isLecture ? 90 : 45,
-        category: isLecture ? 'lecture' : isStudyTask ? 'study' : 'personal',
-        isFirstLecture: isMorningFirst,
-        prepMinutesBefore: isMorningFirst ? 30 : 15,
-      });
-      res.mood = isMorningFirst ? 'sleeping' : 'reading';
+    const draft = buildScheduleDraft(parsedSchedule, normalized, isLecture ? 90 : 45);
+    if (draft) {
+      draft.category = isLecture ? 'lecture' : isStudyTask ? 'study' : 'personal';
+      res.calendarBlocks.push(draft);
+      res.mood = draft.isFirstLecture ? 'sleeping' : 'reading';
     }
   }
 
